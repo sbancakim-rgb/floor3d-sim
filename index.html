@@ -1,0 +1,306 @@
+<!doctype html>
+<html lang="ko">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>도면 3D 인테리어 시뮬레이터</title>
+  <link rel="stylesheet" href="css/app.css">
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#D9622B" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0D1217" media="(prefers-color-scheme: dark)">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="도면3D">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="icon" href="icons/favicon-32.png" sizes="32x32">
+<script>
+  if ("serviceWorker" in navigator) {
+    addEventListener("load", function () {
+      navigator.serviceWorker.register("sw.js").catch(function () {});
+    });
+  }
+</script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <span class="logo">3D</span>
+      <span class="brand-name">도면 3D 시뮬레이터</span>
+    </div>
+    <nav class="viewtabs" role="tablist">
+      <button data-view="2d" class="on">2D<span class="lg"> 도면</span></button>
+      <button data-view="split">나란히</button>
+      <button data-view="3d">3D<span class="lg"> 보기</span></button>
+    </nav>
+    <div class="actions">
+      <button id="btnUndo" class="icon" title="실행 취소 (Ctrl+Z)">↶</button>
+      <button id="btnRedo" class="icon" title="다시 실행 (Ctrl+Y)">↷</button>
+      <div class="menu">
+        <button id="btnMenu">파일<span class="lg"> ▾</span></button>
+        <div class="menu-list" id="menuList">
+          <button data-act="new">새로 만들기</button>
+          <button data-act="sample">예시 도면 불러오기</button>
+          <hr>
+          <button data-act="send">📲 다른 기기로 보내기 (링크)</button>
+          <button data-act="export">프로젝트 파일로 저장 (.json)</button>
+          <button data-act="import">프로젝트 파일 열기</button>
+          <hr>
+          <button data-act="shot">3D 화면 이미지 저장</button>
+          <button data-act="plan">2D 도면 이미지 저장</button>
+          <hr>
+          <button data-act="help">사용법 보기</button>
+        </div>
+      </div>
+      <button id="btnInstall" class="primary" hidden>앱 설치</button>
+    </div>
+  </header>
+
+  <div class="layout">
+    <aside class="sidebar" id="sidebar">
+      <div class="side-tabs">
+        <button data-tab="plan" class="on">도면</button>
+        <button data-tab="furniture">가구·가전</button>
+        <button data-tab="finish">마감재</button>
+        <button data-tab="env">풍경</button>
+        <button data-tab="analysis">분석</button>
+      </div>
+
+      <!-- 도면 -->
+      <section class="panel on" data-panel="plan">
+        <div class="group levels">
+          <h4>층 <span class="muted small">복층·다락은 층을 추가해 벽을 그리세요</span></h4>
+          <div class="chips" id="levelChips"></div>
+          <div class="row">
+            <button class="btn small" id="btnAddLevel">＋ 층 추가</button>
+            <button class="btn small ghost" id="btnLevelSet">이 층 설정</button>
+          </div>
+          <div class="row" id="levelMoveRow" hidden>
+            <button class="btn small" id="btnLevelMove">✥ 이 층 옮기기</button>
+            <span class="muted small">아래층 계단·벽에 맞춰 끌어 옮겨요</span>
+          </div>
+          <ul class="level-info" id="levelInfo"></ul>
+          <div class="roof-box">
+            <label class="grow">지붕·천장
+              <select id="roofType">
+                <option value="none">평평한 천장</option>
+                <option value="gable">박공 (양쪽 경사)</option>
+                <option value="shed">외쪽 (한쪽 경사)</option>
+              </select>
+            </label>
+            <div id="roofCtl" hidden>
+              <label class="grow">천장 각도 <b id="roofPitchVal">35°</b><input type="range" id="roofPitch" min="5" max="60" step="1" value="35"></label>
+              <div class="row">
+                <label class="grow">기울기 방향<select id="roofAxis"><option value="x">앞뒤로 (용마루 가로)</option><option value="y">좌우로 (용마루 세로)</option></select></label>
+                <label class="grow" id="roofLowWrap">낮은 쪽<select id="roofLow"><option value="min">위쪽</option><option value="max">아래쪽</option></select></label>
+              </div>
+              <p class="muted small" id="roofInfo"></p>
+            </div>
+          </div>
+        </div>
+        <label class="drop" id="drop">
+          <input type="file" id="fileImg" accept="image/*" hidden>
+          <strong>도면 이미지 올리기</strong>
+          <span>PNG · JPG (끌어다 놓아도 됩니다)</span>
+        </label>
+        <label class="btn ghost small cam-only">
+          <input type="file" id="fileCam" accept="image/*" capture="environment" hidden>
+          카메라로 도면 촬영
+        </label>
+
+        <div class="group" id="bgGroup" hidden>
+          <h4>도면 이미지</h4>
+          <div class="row">
+            <button class="btn" id="btnScale">📏 축척 맞추기</button>
+            <span class="muted small" id="scaleInfo"></span>
+          </div>
+          <div class="row">
+            <label class="grow">투명도 <input type="range" id="bgOpacity" min="0.05" max="1" step="0.05"></label>
+            <label class="check"><input type="checkbox" id="bgShow" checked> 표시</label>
+          </div>
+          <h4>벽 자동 인식 <span class="tag">베타</span></h4>
+          <div class="row">
+            <label class="grow">감도 <input type="range" id="detectSens" min="0" max="1" step="0.05" value="0.5"></label>
+            <button class="btn" id="btnDetect">인식하기</button>
+          </div>
+          <p class="muted small">기존 벽을 지우고 도면에서 가로·세로 벽을 찾습니다. 결과는 아래 도구로 고칠 수 있어요.</p>
+          <button class="btn ghost small" id="btnBgRemove">도면 이미지 제거</button>
+        </div>
+
+        <div class="group">
+          <h4>그리기 도구</h4>
+          <div class="tools">
+            <button data-tool="select" class="on"><i>↖</i>선택·이동</button>
+            <button data-tool="wall"><i>▬</i>벽</button>
+            <button data-tool="door"><i>◜</i>문</button>
+            <button data-tool="window"><i>▭</i>창문</button>
+            <button data-tool="measure"><i>↔</i>줄자</button>
+          </div>
+          <div class="row">
+            <label class="grow">새 벽 두께
+              <select id="wallThick">
+                <option value="0.1">100 mm</option>
+                <option value="0.15" selected>150 mm</option>
+                <option value="0.2">200 mm</option>
+                <option value="0.25">250 mm</option>
+                <option value="0.3">300 mm</option>
+              </select>
+            </label>
+            <label class="grow">천장 높이
+              <input type="number" id="ceilH" min="2000" max="5000" step="50"> mm
+            </label>
+          </div>
+          <label class="check"><input type="checkbox" id="showDims" checked> 벽 치수 표시</label>
+        </div>
+      </section>
+
+      <!-- 가구 -->
+      <section class="panel" data-panel="furniture">
+        <button class="btn small magnet" id="btnMagnet" title="가구를 벽 가까이 끌면 벽면에 딱 붙어요">🧲 벽 자석</button>
+        <div class="row lock-row">
+          <button class="btn small" id="btnLockAll" title="이 층에 놓인 가구·가전을 모두 고정">🔒 모두 고정</button>
+          <button class="btn small ghost" id="btnUnlockAll">🔓 모두 해제</button>
+        </div>
+        <input type="search" id="catSearch" class="cat-search" placeholder="🔍 가구 검색 (예: 소파, 책장, 냉장고, 한샘)">
+        <div class="chips" id="catChips"></div>
+        <div class="catalog" id="catalog"></div>
+        <p class="muted small" id="catNote">누르면 화면 가운데에 놓입니다. 2D·3D 어디서든 끌어서 옮기고, <b>R</b> 키로 90° 회전합니다.</p>
+        <div class="group">
+          <h4>가구 직접 추가</h4>
+          <div class="btn-col">
+            <button class="btn small" id="btnIkeaLink">🔗 제품 링크로 추가 (이케아·한샘·리바트·일룸 등)</button>
+            <button class="btn small" id="btnCustom">📐 치수로 직접 만들기</button>
+            <label class="btn small"><input type="file" id="modelFile" accept=".glb,model/gltf-binary" hidden>📦 3D 모델 파일(GLB) 불러오기</label>
+          </div>
+          <p class="muted small" id="tipsMy">직접 만든 가구는 '⭐ 내 가구'에 저장해 두고 다음에 바로 꺼내 쓸 수 있어요. GLB 파일은 가구 회사·3D 모델 사이트에서 받은 파일을 그대로 쓸 수 있어요.</p>
+        </div>
+        <div class="group">
+          <h4>배치안 <span class="muted small">여러 배치를 저장해 두고 바꿔 보기</span></h4>
+          <select id="layoutSel" class="full-select"></select>
+          <div class="row wrap-btns">
+            <button class="btn small" id="btnLayoutSave">＋ 지금 배치 저장</button>
+            <button class="btn small" id="btnLayoutLoad">불러오기</button>
+            <button class="btn small ghost" id="btnLayoutDel">삭제</button>
+          </div>
+          <p class="muted small">단축키: Shift+클릭·Shift+끌기 여러 개 선택 · 방향키 1cm(Shift 10cm) 이동 · Ctrl+C/V 복사·붙여넣기(다른 층에도) · R 회전 · L 고정</p>
+        </div>
+      </section>
+
+      <!-- (가구 탭 아래쪽) 배치안은 가구 패널 끝에 붙인다 -->
+      <!-- 마감재 -->
+      <section class="panel" data-panel="finish">
+        <div class="target" id="finishTarget"></div>
+        <h4>바닥재</h4>
+        <div class="swatches" id="floorSw"></div>
+        <label class="btn ghost small"><input type="file" accept="image/*" id="floorUp" hidden>＋ 내 바닥 사진으로</label>
+        <h4>벽지 · 페인트</h4>
+        <div class="swatches" id="wallSw"></div>
+        <label class="btn ghost small"><input type="file" accept="image/*" id="wallUp" hidden>＋ 내 벽지 사진으로</label>
+        <h4>문·창틀 인테리어 필름</h4>
+        <div class="chips" id="filmTarget">
+          <button data-ft="color" class="on">문짝</button>
+          <button data-ft="frame-door">문틀</button>
+          <button data-ft="frame-window">창틀(새시)</button>
+        </div>
+        <div class="swatches films" id="filmSw"></div>
+        <label class="row small">직접 색상 <input type="color" id="filmColor" value="#ffffff"></label>
+        <p class="muted small" id="filmNote"></p>
+      </section>
+
+      <!-- 풍경 -->
+      <section class="panel" data-panel="env">
+        <h4>우리 집 층수</h4>
+        <div class="row">
+          <label class="grow"><input type="number" id="envFloor" min="1" max="99" value="1"> 층</label>
+          <span class="muted small">높을수록 창밖이 내려다보여요</span>
+        </div>
+        <h4>창밖 풍경</h4>
+        <div class="chips" id="envKinds">
+          <button data-env="basic">기본</button>
+          <button data-env="city">도시(자동)</button>
+          <button data-env="map">실제 지도</button>
+          <button data-env="photo">내 사진</button>
+        </div>
+        <div class="group" id="envMapBox" hidden>
+          <label class="grow">주소나 단지 이름<input type="text" id="envAddr" placeholder="예: 서울특별시청"></label>
+          <button class="btn small" id="btnEnvSearch">찾아서 주변 건물 불러오기</button>
+          <p class="muted small" id="envMapInfo">입력한 주소는 OpenStreetMap 검색 서비스로 보내져 위치를 찾습니다. 주변 건물 높이는 지도에 등록된 값(없으면 추정값)이에요.</p>
+        </div>
+        <div class="group" id="envPhotoBox" hidden>
+          <label class="btn small"><input type="file" id="envPhotoFile" accept="image/*" hidden>🖼 사진 올리기 (파노라마 가능)</label>
+          <div class="row">
+            <input type="url" id="envUrl" class="grow" placeholder="웹 사진 주소 (https://…)">
+            <button class="btn small" id="btnEnvUrl">불러오기</button>
+          </div>
+          <label class="grow">붙이는 방식
+            <select id="envPhotoMode"><option value="all">사방에 이어 붙이기</option><option value="one">한 방향에만</option></select>
+          </label>
+          <label class="grow">사진 방향 <input type="range" id="envPhotoDir" min="-180" max="180" step="5" value="0"></label>
+          <p class="muted small">2:1 비율 파노라마(360° 사진)는 하늘 전체에 입혀집니다. 창밖에서 찍은 사진을 쓰면 가장 실감 나요.</p>
+        </div>
+        <h4>방향 맞추기</h4>
+        <label class="grow">북쪽 방향 <input type="range" id="envNorth" min="-180" max="180" step="1" value="0"></label>
+        <div class="row wrap-btns">
+          <button class="btn small" id="btnNorth90">↻ 90° 돌리기</button>
+          <button class="btn small" id="btnNorth180">⇄ 반대로 (180°)</button>
+        </div>
+        <p class="muted small" id="envBldgTip">실제 지도에서는 3D 화면의 다른 동(건물)을 클릭하면 그 동으로 옮겨 갈 수 있어요. 걸어보기 중에 창밖 건물을 클릭해도 돼요.</p>
+        <p class="muted small" id="envAttrib"></p>
+      </section>
+
+      <!-- 분석 -->
+      <section class="panel" data-panel="analysis">
+        <div id="analysis"></div>
+      </section>
+    </aside>
+
+    <main class="stage" id="stage">
+      <div class="view" id="view2d">
+        <canvas id="canvas2d"></canvas>
+      </div>
+      <div class="view" id="view3d" hidden>
+        <div class="labels" id="labels3d"></div>
+        <div class="toolbar3d">
+          <div class="seg">
+            <button data-cam="orbit" class="on">둘러보기</button>
+            <button data-cam="walk">걸어보기</button>
+            <button data-cam="top">위에서</button>
+          </div>
+          <div class="seg">
+            <select id="levelSel3d" title="층 선택"></select>
+            <button id="tgDoors" title="이 층의 문을 모두 닫거나 엽니다">🚪 문 닫기</button>
+            <button id="tgRoof" title="다락 지붕 보이기">지붕</button>
+            <button id="tgMagnet" title="가구를 벽에 딱 붙이기">🧲 자석</button>
+          </div>
+          <div class="seg">
+            <button id="tgNight">🌙 밤</button>
+            <button id="tgLights" class="on">💡 조명</button>
+            <button id="tgCut">벽 낮추기</button>
+            <button id="tgLabels" class="on">면적</button>
+          </div>
+        </div>
+        <div class="walk-help" id="walkHelp" hidden>W A S D·방향키 이동 · 드래그로 시선 · Shift 달리기 · 문을 클릭하면 열고 닫혀요 · 계단으로 걸어 올라가요 · PageUp/PageDown 층 이동 <b id="walkLevel"></b></div>
+        <div class="joystick" id="joystick" hidden><div class="knob"></div></div>
+      </div>
+      <div class="hint" id="hint"></div>
+      <div class="props" id="props" hidden></div>
+    </main>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <dialog id="dlg">
+    <form method="dialog" id="dlgForm">
+      <h3 id="dlgTitle"></h3>
+      <div id="dlgBody"></div>
+      <div class="dlg-actions">
+        <button value="cancel" class="btn ghost" id="dlgCancel">취소</button>
+        <button value="ok" class="btn primary" id="dlgOk">확인</button>
+      </div>
+    </form>
+  </dialog>
+
+  <input type="file" id="fileJson" accept=".json,application/json" hidden>
+  <script type="module" src="js/main.js"></script>
+</body>
+</html>
