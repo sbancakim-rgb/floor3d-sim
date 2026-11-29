@@ -929,6 +929,23 @@ toggle('#tgLights', on => scene.setLights(on));
 toggle('#tgCut', on => scene.setCutaway(on));
 toggle('#tgLabels', on => { scene.showLabels = on; });
 toggle('#tgRoof', on => scene.setShowRoof(on));
+$('#tgReal').classList.toggle('on', scene.real);
+toggle('#tgReal', on => { scene.setReal(on); toast(on ? '리얼 화질을 켰어요 (반사·부드러운 그림자·구석 그늘)' : '기본 화질로 바꿨어요 (더 가벼워요)'); });
+
+// ---------- 고화질 사진 ----------
+$('#btnPhoto').onclick = () => {
+  toast('고화질 사진을 만드는 중…');
+  setTimeout(() => {
+    try {
+      const url = scene.hiResShot();
+      download(url, `리얼사진_${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.jpg`);
+      toast('고화질 사진을 저장했어요');
+    } catch (e) {
+      console.error(e);
+      toast('사진을 만들지 못했어요. 창을 조금 작게 해서 다시 해 보세요', 4000);
+    }
+  }, 60);
+};
 $('#tgDoors').onclick = () => {
   const doors = store.project.openings.filter(o => o.type === 'door');
   if (!doors.length) { toast('이 층에 문이 없어요'); return; }

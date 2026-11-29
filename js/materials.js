@@ -564,6 +564,8 @@ export function material(kind, id) {
   map.needsUpdate = true;
   map.repeat.set(1 / def.size, 1 / def.size);
   const m = new THREE.MeshStandardMaterial({ map, roughness: def.rough, metalness: def.metal || 0 });
+  m.bumpMap = map;
+  m.bumpScale = kind === 'floor' ? 1.2 : .12;
   matCache.set(key, m);
   return m;
 }

@@ -6,6 +6,7 @@ import { buildItem, catalogEntry, itemDef, mat, turnStairGeom } from './catalog.
 import { detectRooms } from './rooms.js';
 import { Environment } from './env3d.js';
 import { magnetSnap } from './snap.js';
+import { EffectComposer, RenderPass, GTAOPass, UnrealBloomPass, OutputPass, RoomEnvironment } from '../vendor/post.js';
 
 const EYE = 1.6;
 const PLAYER_R = .22;
@@ -137,6 +138,16 @@ export class Scene3D {
 
     this.env = new Environment(this.scene, this.renderer);
 
+    // 리얼 화질: 반사용 환경광 + 후처리(구석 그늘·빛 번짐)
+    this.mobile = /Android|iPhone|iPad|iPod|Mobile/i.test(navigator.userAgent) || (matchMedia('(pointer: coarse)').matches && !matchMedia('(any-pointer: fine)').matches);
+    this.real = localStorage.getItem('floorsim.real') !== '0';
+    const pm = new THREE.PMREMGenerator(r);
+    this.roomEnv = pm.fromScene(new RoomEnvironment(), .04).texture;
+    pm.dispose();
+    this._initComposer();
+    if (!this.mobile) this.sun.shadow.mapSize.set(4096, 4096);
+    this.sun.shadow.radius = 3; // 그림자 가장자리를 부드럽게
+
     this.structure = new THREE.Group();
     this.ceilings = new THREE.Group();
     this.roofs = new THREE.Group();
@@ -165,7 +176,7 @@ export class Scene3D {
       last = now;
       if (!this.active) return;
       this._update(dt);
-      this.renderer.render(this.scene, this.camera);
+      this._render();
       this._labels();
     };
     loop();
@@ -175,6 +186,8 @@ export class Scene3D {
     const w = this.container.clientWidth, h = this.container.clientHeight;
     if (!w || !h) return;
     this.renderer.setSize(w, h);
+    this.composer.setPixelRatio(this.renderer.getPixelRatio());
+    this.composer.setSize(w, h);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
   }
@@ -609,18 +622,89 @@ export class Scene3D {
   setShowRoof(on) { this.showRoof = on; this.rebuild(); }
 
   _applyEnvironment() {
+    const real = this.real;
     if (this.night) {
-      this.hemi.intensity = .18;
+      this.hemi.intensity = real ? .1 : .18;
       this.hemi.color.set('#8fa3c7');
       this.sun.intensity = .08;
-      this.renderer.toneMappingExposure = 1.15;
+      this.renderer.toneMappingExposure = real ? 1.05 : 1.15;
     } else {
-      this.hemi.intensity = 1.6;
+      this.hemi.intensity = real ? .7 : 1.6;
       this.hemi.color.set('#ffffff');
-      this.sun.intensity = 2.2;
+      this.sun.intensity = real ? 3.2 : 2.2;
       this.renderer.toneMappingExposure = 1.0;
     }
+    // 리얼: 색이 덜 바래는 톤 매핑 + 은은한 반사광
+    this.renderer.toneMapping = real ? THREE.NeutralToneMapping : THREE.ACESFilmicToneMapping;
+    this.scene.environment = real ? this.roomEnv : null;
+    this.scene.environmentIntensity = this.night ? .05 : .32;
+    // 리얼: 바닥에서 튀어 오른 빛이 천장을 밝히는 느낌
+    this.hemi.groundColor.set(real && !this.night ? '#f2e9dc' : '#b9b2a6');
+    if (this.bloom) { this.bloom.enabled = this.night; this.bloom.strength = .5; }
     this.env.setNight(this.night);
+  }
+
+  // ---------------- 리얼 화질 ----------------
+  _initComposer() {
+    const rt = new THREE.WebGLRenderTarget(1, 1, { type: THREE.HalfFloatType, samples: this.mobile ? 0 : 4 });
+    const c = this.composer = new EffectComposer(this.renderer, rt);
+    c.addPass(new RenderPass(this.scene, this.camera));
+    if (!this.mobile) {
+      // 벽과 바닥이 만나는 구석, 가구 밑의 은은한 그늘
+      this.ao = new GTAOPass(this.scene, this.camera, 1, 1);
+      this.ao.updateGtaoMaterial({ radius: .25, distanceExponent: 2, thickness: .6, scale: 1, samples: 16, distanceFallOff: 1 });
+      this.ao.updatePdMaterial({ lumaPhi: 10, depthPhi: 2, normalPhi: 3, radius: 8, rings: 2, samples: 16 });
+      this.ao.blendIntensity = .85;
+      c.addPass(this.ao);
+    }
+    this.bloom = new UnrealBloomPass(new THREE.Vector2(1, 1), .5, .4, 1.2);
+    c.addPass(this.bloom);
+    c.addPass(new OutputPass());
+  }
+
+  setReal(on) {
+    this.real = on;
+    localStorage.setItem('floorsim.real', on ? '1' : '0');
+    this._applyEnvironment();
+  }
+
+  _render() {
+    if (this.real) this.composer.render();
+    else this.renderer.render(this.scene, this.camera);
+  }
+
+  // ---------------- 고화질 사진: 화면보다 훨씬 크게 그린 뒤 줄여서 계단 현상 없이 매끈하게 ----------------
+  hiResShot() {
+    const r = this.renderer, gl = r.getContext();
+    const w = this.container.clientWidth, h = this.container.clientHeight;
+    const outW = Math.min(this.mobile ? 2400 : 3840, w * 2), k = outW / w, outH = Math.round(h * k);
+    const maxPx = Math.min(gl.getParameter(gl.MAX_RENDERBUFFER_SIZE), gl.getParameter(gl.MAX_TEXTURE_SIZE), this.mobile ? 4096 : 8192);
+    const big = Math.max(1, Math.min(k * (this.mobile ? 1.5 : 2), maxPx / Math.max(w, h)));
+    const pr = r.getPixelRatio();
+    const helpers = [this.helper, ...(this.helpers || [])].filter(Boolean);
+    helpers.forEach(x => x.visible = false);
+    if (this.ao) this.ao.updateGtaoMaterial({ samples: 32 });
+    let url = null;
+    try {
+      r.setPixelRatio(big);
+      r.setSize(w, h, false);
+      this.composer.setPixelRatio(big);
+      this.composer.setSize(w, h);
+      this._update(0);
+      if (this.real) this.composer.render(); else r.render(this.scene, this.camera);
+      const c = document.createElement('canvas');
+      c.width = outW; c.height = outH;
+      const ctx = c.getContext('2d');
+      ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+      ctx.drawImage(r.domElement, 0, 0, outW, outH);
+      url = c.toDataURL('image/jpeg', .93);
+    } finally {
+      if (this.ao) this.ao.updateGtaoMaterial({ samples: 16 });
+      helpers.forEach(x => x.visible = true);
+      r.setPixelRatio(pr);
+      this.resize();
+    }
+    return url;
   }
 
   setMode(m) {
@@ -987,7 +1071,7 @@ export class Scene3D {
 
   screenshot() {
     this._update(0);
-    this.renderer.render(this.scene, this.camera);
+    this._render();
     return this.renderer.domElement.toDataURL('image/png');
   }
 }
