@@ -11,6 +11,7 @@ import { magnet, magnetSnap } from './snap.js';
 import { turnStairGeom } from './catalog.js';
 import { FLOORS, WALLS, FILMS, thumb, filmThumb, filmName, registerCustom, findMaterial } from './materials.js';
 import { samplePlan } from './sample.js';
+import { initReal } from './real.js';
 
 const $ = s => document.querySelector(s);
 const $$ = s => [...document.querySelectorAll(s)];
@@ -25,6 +26,7 @@ const getRooms = () => {
 
 // ---------- 화면 ----------
 let view = '2d';
+let real = null; // REAL 탭
 const editor = new Editor2D($('#canvas2d'), {
   getRooms,
   onHint: t => { $('#hint').textContent = t; },
@@ -45,15 +47,24 @@ const scene = new Scene3D($('#view3d'), {
 window.addEventListener('model-loaded', () => schedule3d(true));
 
 function setView(v) {
+  const wasReal = view === 'real';
   view = v;
   $$('.viewtabs button').forEach(b => b.classList.toggle('on', b.dataset.view === v));
-  $('#view2d').hidden = v === '3d';
+  $('#view2d').hidden = v === '3d' || v === 'real';
   $('#view3d').hidden = v === '2d';
   $('#stage').classList.toggle('split', v === 'split');
+  $('#stage').classList.toggle('real', v === 'real');
+  document.body.classList.toggle('real-on', v === 'real');
   scene.setActive(v !== '2d');
+  if (wasReal && v !== 'real') real.leave();
+  if (v === 'real') {
+    if (!scene.real) { scene.setReal(true); $('#tgReal')?.classList.add('on'); }
+    $$('[data-cam]').forEach(x => x.classList.toggle('on', x.dataset.cam === 'walk'));
+    real.enter();
+  }
   if (v !== '2d') { scene.rebuild(); scene.rebuildItems(); }
   requestAnimationFrame(() => { editor.resize(); scene.resize(); });
-  $('#hint').hidden = v === '3d';
+  $('#hint').hidden = v === '3d' || v === 'real';
 }
 $$('.viewtabs button').forEach(b => b.onclick = () => {
   const first = view === '2d' && b.dataset.view !== '2d' && !scene._fitted;
@@ -1732,3 +1743,6 @@ requestAnimationFrame(() => { editor.fit(); scene.rebuild(); scene.rebuildItems(
 
 // 개발·점검용 (브라우저 콘솔에서 상태 확인)
 window.floorsim = { store, scene, editor };
+
+// ---------- REAL 탭 (실제 집 사진) ----------
+real = initReal({ scene, getRooms: () => scene.getRooms(), toast, download, ask, $ });

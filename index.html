@@ -32,6 +32,7 @@
       <button data-view="2d" class="on">2D<span class="lg"> 도면</span></button>
       <button data-view="split">나란히</button>
       <button data-view="3d">3D<span class="lg"> 보기</span></button>
+      <button data-view="real" class="real-tab" title="실제 집 사진과 사진에서 뽑은 마감재로 보는 3D">REAL</button>
     </nav>
     <div class="actions">
       <button id="btnUndo" class="icon" title="실행 취소 (Ctrl+Z)">↶</button>
@@ -260,6 +261,12 @@
       </div>
       <div class="view" id="view3d" hidden>
         <div class="labels" id="labels3d"></div>
+        <img class="real-overlay" id="realOverlay" alt="" hidden>
+        <div class="real-card" id="realCard" hidden></div>
+        <div class="real-bar" id="realBar"></div>
+        <input type="file" id="realFile" accept="image/*" multiple hidden>
+        <input type="file" id="realCam" accept="image/*" capture="environment" hidden>
+        <input type="file" id="realPack" accept=".json,application/json" hidden>
         <div class="toolbar3d">
           <div class="seg">
             <button data-cam="orbit" class="on">둘러보기</button>

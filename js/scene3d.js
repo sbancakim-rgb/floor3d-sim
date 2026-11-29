@@ -1,7 +1,7 @@
 // 3D 공간: 층별 벽·바닥·천장·지붕·문·창 생성, 가구 배치, 둘러보기/1인칭 걷기(계단 오르내리기)
 import * as THREE from '../vendor/three.module.js';
 import { store, wallLength, allLevels } from './state.js';
-import { material, filmMaterial } from './materials.js';
+import { material, filmMaterial, findMaterial } from './materials.js';
 import { buildItem, catalogEntry, itemDef, mat, turnStairGeom } from './catalog.js';
 import { detectRooms } from './rooms.js';
 import { Environment } from './env3d.js';
@@ -256,7 +256,7 @@ export class Scene3D {
       const pick = L.active;
 
       for (const room of info.rooms) {
-        const floorId = room.style.floor || p.defaultFloor;
+        const floorId = this.realHome ? this._realFloor(room) : (room.style.floor || p.defaultFloor);
         const rects = subtractRects(room.rects, holes);
         const fm = new THREE.Mesh(this._rectsGeometry(rects, .002, true), material('floor', floorId));
         fm.receiveShadow = true;
@@ -271,7 +271,7 @@ export class Scene3D {
         if (!L.level.roof) {
           // 천장은 벽 속까지 조금 넓혀 벽과 천장 사이 틈을 막는다
           const grown = room.rects.map(q => ({ x0: q.x0 - .06, x1: q.x1 + .06, y0: q.y0 - .06, y1: q.y1 + .06 }));
-          const cm = new THREE.Mesh(this._rectsGeometry(subtractRects(grown, ceilHoles.get(L.level.id) || []), L.height - .002, false), mat('#f7f6f2', .95));
+          const cm = new THREE.Mesh(this._rectsGeometry(subtractRects(grown, ceilHoles.get(L.level.id) || []), L.height - .002, false), this.realHome ? this._realCeil() : mat('#f7f6f2', .95));
           cm.userData = { type: pick ? 'room' : 'static', id: room.index };
           cm.position.y = L.elevation;
           cm.visible = visible;
@@ -281,6 +281,7 @@ export class Scene3D {
 
       const showH = L.active ? this._wallShowHeight() : null;
       const ctx = { walls: L.walls, openings: L.openings, H: L.height, colliders, pick, levelId: L.level.id };
+      this._realInfo = info;
       for (const w of L.walls) this._buildWall(w, showH, ctx, grp);
       const roof = L.level.roof;
       if (roof && roof.type !== 'none' && L.walls.length) {
@@ -400,9 +401,51 @@ export class Scene3D {
     const p = store.project;
     const cap = mat('#e9e7e2', .9);
     const top = mat('#6d6f74', .8);
+    if (this.realHome) return [cap, cap, top, cap, material('wall', this._realWall(w, 'p')), material('wall', this._realWall(w, 'n'))];
     return [cap, cap, top, cap,
       material('wall', w.mat?.p || p.defaultWall),
       material('wall', w.mat?.n || p.defaultWall)];
+  }
+
+  // ---------- REAL 탭: 실제 집 사진에서 뽑은 마감재로 바꿔 보여주기 (프로젝트 데이터는 그대로) ----------
+  setRealHome(on) {
+    if (this.realHome === on) return;
+    this.realHome = on;
+    if (this.active) { this.rebuild(); this.rebuildItems(); }
+  }
+  // 옮길 수 있는 가구인가 (붙박이장·주방·계단·욕실·냉장고는 집에 딸린 것으로 본다)
+  static isLoose(def, it) {
+    if (def.stairs || ['계단', '욕실', '조명'].includes(def.cat)) return false;
+    if (/^(kitchen|island|fridge|wardrobe|sink|range|hood|oven)/i.test(it.kind)) return false;
+    return true;
+  }
+  // 실제 천장은 매입등·창빛으로 환하다: 아래에서 오는 빛이 약한 걸 살짝 스스로 밝혀 보정
+  _realCeil() {
+    if (!this._ceilM) this._ceilM = new THREE.MeshStandardMaterial({ color: '#f6f5f1', roughness: .95, emissive: '#f6f5f1', emissiveIntensity: .32 });
+    return this._ceilM;
+  }
+  setHideLoose(on) { this.hideLoose = on; if (this.active) this.rebuildItems(); }
+  _realFloor(room) {
+    const own = room.style.floor || store.project.defaultFloor;
+    // 욕실·현관처럼 타일을 골라 둔 곳은 그대로 두고 나머지는 실제 마루
+    if (findMaterial('floor', own).group === '타일·석재') return own;
+    return 'real-floor';
+  }
+  _realWall(w, side) {
+    const info = this._realInfo;
+    const L = Math.hypot(w.b.x - w.a.x, w.b.y - w.a.y) || 1;
+    const s = side === 'p' ? 1 : -1, d = w.thickness / 2 + .2;
+    const x = (w.a.x + w.b.x) / 2 - (w.b.y - w.a.y) / L * d * s, y = (w.a.y + w.b.y) / 2 + (w.b.x - w.a.x) / L * d * s;
+    const room = info?.roomByLabel?.(info.labelAt(x, y));
+    if (room) {
+      const own = room.style.wall || w.mat?.[side];
+      if (own && findMaterial('wall', own).group === '타일·석재') return own;
+      if (room.area < 4 && own) return own; // 욕실·드레스룸 등 작은 공간은 원래 마감 유지
+      // 거실·주방(가장 큰 공간)과 안방은 그레이지, 나머지 방은 화이트 벽지
+      const rank = info.rooms.indexOf(room);
+      if (rank === 0 || (rank === 1 && room.area > 15)) return 'real-wall-living';
+    }
+    return 'real-wall-room';
   }
 
   // 문짝 회전값 (열린 각도 A, 0이면 닫힘)
@@ -414,7 +457,8 @@ export class Scene3D {
   _openingMesh(grp, w, o, s0, s1, L, Hs, ctx) {
     const t = w.thickness;
     // 문틀·창틀·문짝은 인테리어 필름(o.frame, o.color) 또는 색상값
-    const frameM = filmMaterial(o.frame, o.type === 'door' ? '#efe9df' : '#f4f4f2', .5);
+    const frameM = this.realHome ? filmMaterial(o.type === 'door' ? 'f-realdoor' : 'f-realframe', '#4b3a2f', .5)
+      : filmMaterial(o.frame, o.type === 'door' ? '#efe9df' : '#f4f4f2', .5);
     const add = (geo, m, x, y, z) => {
       const mesh = new THREE.Mesh(geo, m);
       mesh.position.set(x - L / 2, y, z);
@@ -456,7 +500,7 @@ export class Scene3D {
       hinge.position.set(sh - L / 2, 0, side * (t / 2 - .02));
       hinge.rotation.y = Scene3D.doorRot(side, dirSign, deg);
       hinge.userData = { type: ctx.pick ? 'door' : 'static', id: o.id };
-      const leaf = new THREE.Mesh(new THREE.BoxGeometry(leafW, leafH, .04), filmMaterial(o.color, '#d8c3a5', .55));
+      const leaf = new THREE.Mesh(new THREE.BoxGeometry(leafW, leafH, .04), filmMaterial(this.realHome ? 'f-realdoor' : o.color, '#d8c3a5', .55));
       leaf.position.set(leafW / 2, leafH / 2 + .005, side * -.02);
       leaf.castShadow = true;
       hinge.add(leaf);
@@ -475,7 +519,7 @@ export class Scene3D {
     const r = L.level.roof;
     const { pitch, ov, eave, alongX, half, minC, maxC, cxm, cym, len } = rf;
     const th = .14;
-    const roofM = mat(r.color || '#5d5550', .85), inner = mat('#efe9df', .9), edge = mat('#4a4440', .8);
+    const roofM = mat(r.color || '#5d5550', .85), inner = this.realHome ? this._realCeil() : mat('#efe9df', .9), edge = mat('#4a4440', .8);
     const grp = new THREE.Group();
     grp.position.y = L.elevation;
     grp.userData = { type: 'static' };
@@ -551,8 +595,15 @@ export class Scene3D {
       if (!visible) continue;
       for (const it of L.items) {
         const def = itemDef(it);
+        if (this.realHome && this.hideLoose && Scene3D.isLoose(def, it)) continue;
         const wrap = new THREE.Group();
-        wrap.add(buildItem(it));
+        const built = buildItem(it);
+        // REAL 탭: 계단은 실제처럼 진한 원목색
+        if (this.realHome && def.stairs) {
+          this._stairM ||= new THREE.MeshStandardMaterial({ color: '#6e4126', roughness: .38 });
+          built.traverse(o => { if (o.isMesh && !o.material.transparent) o.material = this._stairM; });
+        }
+        wrap.add(built);
         const ceilingY = L.height - it.h;
         const y = def?.ceiling ? (L.active && this._wallShowHeight() ? Math.min(ceilingY, 2.2) : ceilingY) : (it.elev || 0);
         wrap.position.set(it.x, L.elevation + y, it.y);
@@ -696,6 +747,8 @@ export class Scene3D {
       c.width = outW; c.height = outH;
       const ctx = c.getContext('2d');
       ctx.imageSmoothingEnabled = true; ctx.imageSmoothingQuality = 'high';
+      const f = getComputedStyle(r.domElement).filter; // REAL 탭 색 보정도 사진에 함께
+      if (f && f !== 'none') ctx.filter = f;
       ctx.drawImage(r.domElement, 0, 0, outW, outH);
       url = c.toDataURL('image/jpeg', .93);
     } finally {
@@ -1040,6 +1093,20 @@ export class Scene3D {
     this.env.follow(this.camera);
     if (this.helper) this.helper.update();
     for (const h of this.helpers || []) h.update();
+  }
+
+  // REAL 탭: 사진 찍은 자리·방향으로 시점 옮기기 / 지금 시점을 사진 자리로 기록하기
+  goShot(sh) {
+    if (this.mode !== 'walk') this.setMode('walk');
+    const lv = allLevels(store.project).find(l => l.level.id === sh.level);
+    const w = this.walk;
+    w.x = sh.x; w.z = sh.y; w.yaw = sh.yaw; w.pitch = sh.pitch || 0;
+    w.y = (lv ? lv.elevation : 0) + (sh.up || 0);
+    w.y = this._surfaceAt(w.x, w.z, w.y + .3);
+  }
+  getShot() {
+    const w = this.walk, L = this._levelAt(w.y)?.L;
+    return { x: +w.x.toFixed(3), y: +w.z.toFixed(3), yaw: +w.yaw.toFixed(3), pitch: +w.pitch.toFixed(3), level: L?.level.id || 'L1', up: +(w.y - (L?.elevation || 0)).toFixed(2) };
   }
 
   // 지금 걷고 있는 층 (층 표시용)

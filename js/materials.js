@@ -467,6 +467,8 @@ export const FLOORS = [
   { group: '장판·기타', id: 'epoxy', name: '에폭시(라이트 그레이)', make: () => solid('#c9cacb', .015, 9), size: 3, rough: .12 },
   { group: '장판·기타', id: 'carpet', name: '카펫(그레이)', make: () => carpet('#8d8f94'), size: 1, rough: .95 },
   { group: '장판·기타', id: 'carpet-tile', name: '카펫 타일', make: () => tiles('#6f747c', '#5d6168', 4, 6), size: 2, rough: .95 },
+  // 실제 집 사진에서 뽑은 재질 (REAL 탭에서 자동으로 입힘)
+  { group: '우리집 실제', id: 'real-floor', name: '우리집 오크 마루(사진)', custom: true, src: 'textures/real-floor.jpg', size: 1.75, rough: .42 },
 ];
 
 export const WALLS = [
@@ -509,6 +511,8 @@ export const WALLS = [
   { group: '포인트·아트월', id: 'redbrick', name: '레드 벽돌', make: () => brick('#a3553d', '#c9bba9'), size: 1.6, rough: .95 },
   { group: '포인트·아트월', id: 'wood-wall', name: '우드 패널', make: () => planks('#a77b55', { rows: 1, seed: 31 }), size: 2.4, rough: .7, rotate: true },
   { group: '포인트·아트월', id: 'concrete-wall', name: '노출 콘크리트', make: concrete, size: 3, rough: .8 },
+  { group: '우리집 실제', id: 'real-wall-living', name: '우리집 거실 벽지(사진)', custom: true, src: 'textures/real-wall-living.jpg', size: .6, rough: .85 },
+  { group: '우리집 실제', id: 'real-wall-room', name: '우리집 방 벽지(사진)', custom: true, src: 'textures/real-wall-room.jpg', size: .6, rough: .85 },
 ];
 
 const texCache = new Map();
@@ -565,7 +569,7 @@ export function material(kind, id) {
   map.repeat.set(1 / def.size, 1 / def.size);
   const m = new THREE.MeshStandardMaterial({ map, roughness: def.rough, metalness: def.metal || 0 });
   m.bumpMap = map;
-  m.bumpScale = kind === 'floor' ? 1.2 : .12;
+  m.bumpScale = kind === 'floor' ? (def.custom ? .5 : 1.2) : .12;
   matCache.set(key, m);
   return m;
 }
@@ -586,6 +590,8 @@ export const FILMS = [
   { id: 'f-teak', name: '티크 필름', wood: '#9a6a3e', seed: 44 },
   { id: 'f-ash', name: '애쉬 그레이 필름', wood: '#a9a39a', seed: 45 },
   { id: 'f-ebony', name: '다크 에보니 필름', wood: '#3a2b22', seed: 46 },
+  { id: 'f-realdoor', name: '우리집 문(브라운 우드)', wood: '#6a4a33', seed: 47 },
+  { id: 'f-realframe', name: '우리집 창틀(다크 브라운)', color: '#4b3a2f' },
 ];
 
 function filmCanvas(f) {

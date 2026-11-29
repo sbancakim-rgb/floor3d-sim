@@ -1,7 +1,7 @@
 /* Service worker — required for Chrome's install prompt.
    Bump CACHE whenever you ship changed files, or returning viewers keep
    the old shell: a cache-first worker will happily serve last week's app. */
-const CACHE = "app-v8";
+const CACHE = "app-v9";
 const SHELL = [
   "./",
   "./index.html",
@@ -10,7 +10,7 @@ const SHELL = [
   "./icons/icon-512.png",
   "./icons/apple-touch-icon.png",
   "./css/app.css",
-  "./js/main.js", "./js/state.js", "./js/editor2d.js", "./js/scene3d.js", "./js/rooms.js",
+  "./js/main.js", "./js/real.js", "./textures/real-floor.jpg", "./textures/real-wall-living.jpg", "./textures/real-wall-room.jpg", "./js/state.js", "./js/editor2d.js", "./js/scene3d.js", "./js/rooms.js",
   "./js/autodetect.js", "./js/catalog.js", "./js/materials.js", "./js/sample.js", "./js/env3d.js", "./js/models.js", "./js/snap.js",
   "./vendor/three.module.js", "./vendor/three.core.js", "./vendor/GLTFLoader.js", "./vendor/BufferGeometryUtils.js", "./vendor/SkeletonUtils.js", "./vendor/post.js"
 ];
